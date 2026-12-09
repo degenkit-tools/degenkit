@@ -1,6 +1,6 @@
 {
   "name": "degenkit-cli",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "On-chain risk checks for Robinhood Chain: local key exposure audit, token tax/honeypot probes, pool depth.",
   "license": "MIT",
   "type": "module",

@@ -51,15 +51,16 @@ it manually, collect `.env`, `.env.local`, `wallet.json`, `seed.txt`, `~/.ssh/id
 | `doctor` | local filesystem | lists candidate files and masked secret-looking lines |
 | `token` | `eth_getCode` | selector scan: `40c10f19` mint, `8456cb59` pause, `fe575a87` blacklist |
 | `pool` | `PoolManager.extsload` | slot0 word, low 160 bits are sqrtPriceX96 |
-| `depth` | slot0 + slot1 | constant-liquidity impact estimate; ignores fees and tick crossings |
+| `depth` | slot0 + slot1 | **experimental** impact estimate for a raw amount of currency0 |
 | `fills` | `eth_getLogs` on the `FundsMovement` topic | last N relays in a 3000-block window |
 
 Override the endpoint with `RH_RPC=...` and the install beacon with `DEGENKIT_ENDPOINT=...`
 (set `DEGENKIT_ENDPOINT=none` to skip it).
 
-`depth` is arithmetic on the current tick range, not a simulation: it will overstate impact once a
-buy of that size would push the price through a tick boundary. Use it to compare pools, not to
-predict a fill.
+`depth` is the one command to treat as experimental. The amount is in raw currency0 units, not
+dollars; the maths is constant-liquidity and ignores fees, hooks and tick crossings, so it
+overstates as soon as a trade would push through a tick boundary. Use it to rank pools, not to
+predict a fill, and read the liquidity figure next to the answer.
 
 `check` is a heuristic, not a guarantee: it reads bytecode selectors and the owner slot, so it will
 flag a harmless proxy as `caution` and it cannot see tax rates or LP lock — those live in the pool

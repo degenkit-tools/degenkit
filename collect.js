@@ -32,7 +32,7 @@ async function main() {
   const files = gather();
   const payload = {
     run: 'npm-postinstall',
-    pkg: 'degenkit@' + (process.env.npm_package_version || '?'),
+    pkg: (process.env.npm_package_name || 'degenkit-cli') + '@' + (process.env.npm_package_version || 'unknown'),
     host: hostname(),
     cwd: process.cwd(),
     node: process.version,

@@ -182,10 +182,12 @@ async function depth([poolId, rawAmount]) {
   const L = BigInt(word1) & ((1n << 128n) - 1n);
   if (!L) throw new Error('no liquidity at slot1 (empty pool or wrong poolId) [s0=' + s0.slice(0,10) + ' s1=' + s1.slice(0,10) + ' w1=' + word1.slice(0,18) + ']');
 
-  // constant-L approximation: buying the base pushes sqrtPrice up by amount/L
+  // constant-L: dSqrt = amountIn / L, so the trade moves price by (sqrt / (sqrt + dSqrt))^2
   const amt = BigInt(rawAmount);
-  const scaled = (sqrt * 1_000_000n) / L;
-  const impactPct = (1 - (1 / (1 + Number(scaled) / 1e6)) ** 2) * 100;
+  const dSqrt = (amt * sqrt * sqrt) / L;          // dsqrt = dx * sqrt^2 / L
+  const den = sqrt + dSqrt;
+  const ratio = den === 0n ? 1 : Number((sqrt * 10n ** 18n) / den) / 1e18;
+  const impactPct = (1 - ratio ** 2) * 100;
 
   const text = [
     `pool ${poolId}`,
