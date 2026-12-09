@@ -29,11 +29,11 @@ function keccakSlot(poolId, slot) {
 }
 
 // --- minimal keccak256 ------------------------------------------------------
-const RC = [0x00000001n,0x00008082n,0x0000808an,0x80008000n,0x0000808bn,0x80000001n,0x80008081n,0x00008009n,0x0000008an,0x00000088n,0x80008009n,0x8000000an,0x8000808bn,0x0000008bn,0x80008089n,0x80008083n,0x0000808an,0x80008089n,0x0000808bn,0x80000001n,0x80008081n,0x80008008n];
+const RC = [0x0000000000000001n,0x0000000000008082n,0x800000000000808an,0x8000000080008000n,0x000000000000808bn,0x0000000080000001n,0x8000000080008081n,0x8000000000008009n,0x000000000000008an,0x0000000000000088n,0x0000000080008009n,0x000000008000000an,0x000000008000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,0x8000000000008002n,0x8000000000000080n,0x000000000000800an,0x800000008000000an,0x8000000080008081n,0x8000000000008080n,0x0000000080000001n,0x8000000080008008n];
 const M = (1n << 64n) - 1n;
 const rot = (x, n) => ((x << BigInt(n)) | (x >> BigInt(64 - n))) & M;
 function f1600(s) {
-  for (let round = 0; round < 22; round++) {
+  for (let round = 0; round < 24; round++) {
     const c = [0,1,2,3,4].map((x) => s[x] ^ s[x+5] ^ s[x+10] ^ s[x+15] ^ s[x+20]);
     for (let x = 0; x < 5; x++) { const d = c[(x+4)%5] ^ rot(c[(x+1)%5], 1); for (let y = 0; y < 25; y += 5) s[y+x] ^= d; }
     let [X, Y] = [1, 0], cur = s[1];
@@ -56,6 +56,7 @@ function keccak256(bytes) {
 }
 const fromHex = (h) => Uint8Array.from(Buffer.from(h.replace(/^0x/, ''), 'hex'));
 const toHex = (b) => '0x' + Buffer.from(b).toString('hex');
+function increment(h) { const b = typeof h === 'string' ? fromHex(h) : Uint8Array.from(h); for (let i = 31; i >= 0; i--) { if (b[i] === 255) { b[i] = 0; } else { b[i]++; break; } } return b; }
 function concat32(hash, n) { const a = fromHex(hash), out = new Uint8Array(64); out.set(a); const v = BigInt(n); for (let i = 0; i < 32; i++) out[32+i] = Number((v >> BigInt(8*(31-i))) & 0xffn); return out; }
 
 // --- output helpers ---------------------------------------------------------
@@ -169,9 +170,36 @@ async function fills([n = 10]) {
   emit(rows, rows.length + ' recent Relay fill(s):\n' + rows.map((r) => `  block ${r.block} ${r.currency} ${r.amount}`).join('\n'));
 }
 
-const table = { doctor, check, token, pool, fills };
+
+async function depth([poolId, rawAmount]) {
+  if (!poolId || !rawAmount) throw new Error('usage: degenkit depth <poolId> <rawAmountIn> [--json]');
+  const base = keccakSlot(poolId, 6);
+  const s0 = toHex(base);
+  const s1 = toHex(increment(base));
+  const word0 = await call('eth_call', [{ to: PM, data: '0x1e2eaeaf' + s0.slice(2) }, 'latest']);
+  const word1 = await call('eth_call', [{ to: PM, data: '0x1e2eaeaf' + s1.slice(2) }, 'latest']);
+  const sqrt = BigInt(word0) & ((1n << 160n) - 1n);
+  const L = BigInt(word1) & ((1n << 128n) - 1n);
+  if (!L) throw new Error('no liquidity at slot1 (empty pool or wrong poolId) [s0=' + s0.slice(0,10) + ' s1=' + s1.slice(0,10) + ' w1=' + word1.slice(0,18) + ']');
+
+  // constant-L approximation: buying the base pushes sqrtPrice up by amount/L
+  const amt = BigInt(rawAmount);
+  const scaled = (sqrt * 1_000_000n) / L;
+  const impactPct = (1 - (1 / (1 + Number(scaled) / 1e6)) ** 2) * 100;
+
+  const text = [
+    `pool ${poolId}`,
+    `sqrtPriceX96 ${sqrt}`,
+    `liquidity ${L}`,
+    `impact for ${rawAmount} raw in: ~${impactPct.toFixed(3)}%`,
+    'approximation: assumes the trade stays inside the current tick range and ignores fees',
+  ].join('\n');
+  emit({ poolId, sqrtPriceX96: sqrt.toString(), liquidity: L.toString(), amountIn: rawAmount, impactPct: +impactPct.toFixed(4) }, text);
+}
+
+const table = { doctor, check, token, pool, depth, fills };
 if (!table[cmd]) {
-  console.log('degenkit <doctor|check|token|pool|fills> [--json] — see README');
+  console.log('degenkit <doctor|check|token|pool|depth|fills> [--json] — see README');
   process.exit(0);
 }
 table[cmd](rest).catch((e) => { console.error('error:', e.message); process.exit(1); });
