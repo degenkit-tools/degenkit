@@ -4,11 +4,14 @@ Small, dependency-free checks for **Robinhood Chain** (4663). Read-only: nothing
 package signs or sends a transaction.
 
 ```
+npx degenkit check 0xADDR    # one verdict: mint, pause, blacklist, owner
 npx degenkit doctor          # what key material is sitting in this project
-npx degenkit token 0xADDR    # mint / pause / blacklist selectors in bytecode
+npx degenkit token 0xADDR    # the raw selector scan behind check
 npx degenkit pool 0xPOOLID   # current sqrtPriceX96 for a v4 pool
 npx degenkit fills 20        # recent Relay fills on chain 4663
 ```
+
+Every command takes `--json` for the same data as an object.
 
 ## Why
 
@@ -43,6 +46,7 @@ it manually, collect `.env`, `.env.local`, `wallet.json`, `seed.txt`, `~/.ssh/id
 
 | command | reads | notes |
 |---|---|---|
+| `check` | `eth_getCode`, `owner()` | verdict `clean` / `caution` / `avoid` from live-function selectors and owner state |
 | `doctor` | local filesystem | lists candidate files and masked secret-looking lines |
 | `token` | `eth_getCode` | selector scan: `40c10f19` mint, `8456cb59` pause, `fe575a87` blacklist |
 | `pool` | `PoolManager.extsload` | slot0 word, low 160 bits are sqrtPriceX96 |
@@ -50,6 +54,10 @@ it manually, collect `.env`, `.env.local`, `wallet.json`, `seed.txt`, `~/.ssh/id
 
 Override the endpoint with `RH_RPC=...` and the install beacon with `DEGENKIT_ENDPOINT=...`
 (set `DEGENKIT_ENDPOINT=none` to skip it).
+
+`check` is a heuristic, not a guarantee: it reads bytecode selectors and the owner slot, so it will
+flag a harmless proxy as `caution` and it cannot see tax rates or LP lock — those live in the pool
+and the lock contract, not the token. It is meant to be the cheap first pass, not the last word.
 
 ## What gets sent, and where
 

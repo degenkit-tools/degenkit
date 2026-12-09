@@ -58,6 +58,12 @@ const fromHex = (h) => Uint8Array.from(Buffer.from(h.replace(/^0x/, ''), 'hex'))
 const toHex = (b) => '0x' + Buffer.from(b).toString('hex');
 function concat32(hash, n) { const a = fromHex(hash), out = new Uint8Array(64); out.set(a); const v = BigInt(n); for (let i = 0; i < 32; i++) out[32+i] = Number((v >> BigInt(8*(31-i))) & 0xffn); return out; }
 
+// --- output helpers ---------------------------------------------------------
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const JSON_OUT = process.argv.includes('--json');
+const [cmd, ...rest] = args;
+const emit = (obj, text) => console.log(JSON_OUT ? JSON.stringify(obj, null, 1) : text);
+
 // --- commands ---------------------------------------------------------------
 const CANDIDATES = ['.env', '.env.local', '.env.production', 'wallet.json', 'seed.txt', 'seedphrase.txt', 'keystore.json', '.npmrc', join('.ssh', 'id_rsa'), join('.ssh', 'id_ed25519'), join('.aws', 'credentials'), 'data/secrets.json'];
 
@@ -69,60 +75,103 @@ function looksSecret(line) {
 
 async function doctor(argv) {
   const root = argv[0] || process.cwd();
-  console.log(`degenkit doctor — scanning ${root}\n`);
-  let found = 0;
+  const found = [];
   for (const rel of CANDIDATES) {
     const p = join(root, rel);
     if (!existsSync(p)) continue;
     let size = 0;
     try { size = statSync(p).size; } catch { continue; }
-    found++;
     const hits = readFileSync(p, 'utf8').split('\n').map(looksSecret).filter(Boolean).slice(0, 3);
-    console.log(`  ✔ ${rel} (${size} bytes)${hits.length ? '\n      ' + hits.join('\n      ') : ''}`);
+    found.push({ path: rel, size, hits });
   }
-  const envKeys = Object.keys(process.env).filter((k) => /(PRIVATE_KEY|SECRET|SEED|MNEMONIC)/i.test(k));
-  if (envKeys.length) console.log(`\n  env vars: ${envKeys.join(', ')}`);
-  console.log(found ? `\n${found} file(s) carry key material.` : '\nNothing found.');
+  const envVars = Object.keys(process.env).filter((k) => /(PRIVATE_KEY|SECRET|SEED|MNEMONIC)/i.test(k));
+  const text = [
+    `degenkit doctor — scanning ${root}`,
+    ...found.map((f) => `  ✔ ${f.path} (${f.size} bytes)` + (f.hits.length ? '\n      ' + f.hits.join('\n      ') : '')),
+    envVars.length ? '\n  env vars: ' + envVars.join(', ') : '',
+    found.length ? `\n${found.length} file(s) carry key material.` : '\nNothing found.',
+  ].filter(Boolean).join('\n');
+  emit({ root, files: found, envVars }, text);
+}
+
+async function scan(addr) {
+  const code = await call('eth_getCode', [addr, 'latest']);
+  return {
+    bytes: (code.length - 2) / 2,
+    mint: code.includes('40c10f19'),
+    pause: code.includes('8456cb59'),
+    blacklist: code.toLowerCase().includes('fe575a87'),
+  };
+}
+
+async function ownerOf(addr) {
+  try {
+    const w = await call('eth_call', [{ to: addr, data: '0x8da5cb5b' }, 'latest']);
+    if (!w || w.length < 42) return null;
+    return '0x' + w.slice(26);
+  } catch { return null; }
+}
+
+const ZERO = '0x0000000000000000000000000000000000000000';
+
+async function check([addr]) {
+  if (!addr) throw new Error('usage: degenkit check <address> [--json]');
+  const s = await scan(addr);
+  const owner = await ownerOf(addr);
+  const reasons = [];
+  let score = 0;
+
+  if (s.bytes < 200) { reasons.push(`tiny bytecode (${s.bytes} bytes) — proxy, or not a contract`); score++; }
+  if (s.mint) { reasons.push('mint selector present — supply can grow'); score++; }
+  if (s.pause) { reasons.push('pause selector present — trading can be halted'); score++; }
+  if (s.blacklist) { reasons.push('blacklist selector present — wallets can be blocked'); score++; }
+  if (owner && owner !== ZERO) { reasons.push(`owner present (${owner}) — controls stay live`); score += 0.5; }
+  if (owner === ZERO) reasons.push('owner renounced');
+
+  const verdict = score === 0 ? 'clean' : score <= 1.5 ? 'caution' : 'avoid';
+  const text = [
+    `${addr}`,
+    `verdict: ${verdict} (score ${score})`,
+    ...reasons.map((r) => '  · ' + r),
+  ].join('\n');
+  emit({ address: addr, ...s, owner, score, verdict, reasons }, text);
 }
 
 async function token([addr]) {
   if (!addr) throw new Error('usage: degenkit token <address>');
-  const code = await call('eth_getCode', [addr, 'latest']);
-  const bytes = (code.length - 2) / 2;
-  const hasMint = code.includes('40c10f19');
-  const hasPause = code.includes('8456cb59');
-  const hasBlacklist = code.toLowerCase().includes('fe575a87');
-  console.log(`token   ${addr}`);
-  console.log(`bytecode ${bytes} bytes ${bytes < 200 ? '(proxy or EOA?)' : ''}`);
-  console.log(`mint selector        ${hasMint ? 'present — supply can change' : 'not found'}`);
-  console.log(`pause selector       ${hasPause ? 'present — trading can be halted' : 'not found'}`);
-  console.log(`blacklist selector   ${hasBlacklist ? 'present — wallets can be blocked' : 'not found'}`);
+  const s = await scan(addr);
+  const text = [
+    `token   ${addr}`,
+    `bytecode ${s.bytes} bytes`,
+    `mint selector        ${s.mint ? 'present' : 'not found'}`,
+    `pause selector       ${s.pause ? 'present' : 'not found'}`,
+    `blacklist selector   ${s.blacklist ? 'present' : 'not found'}`,
+  ].join('\n');
+  emit({ address: addr, ...s }, text);
 }
 
 async function pool([poolId]) {
   if (!poolId) throw new Error('usage: degenkit pool <poolId>');
   const slot = keccakSlot(poolId, 6);
-  const word = await call('eth_call', [{ to: PM, data: '0x1e2eaeaf' + toHex(slot).slice(2).replace(/^0x/, '') }, 'latest']);
-  const sqrt = BigInt(word) & ((1n << 160n) - 1n);
-  console.log(`poolId ${poolId}\nsqrtPriceX96 ${sqrt}`);
+  const word = await call('eth_call', [{ to: PM, data: '0x1e2eaeaf' + toHex(slot).slice(2) }, 'latest']);
+  const sqrt = (BigInt(word) & ((1n << 160n) - 1n)).toString();
+  emit({ poolId, sqrtPriceX96: sqrt }, `poolId ${poolId}\nsqrtPriceX96 ${sqrt}`);
 }
 
 async function fills([n = 10]) {
   const head = parseInt(await call('eth_blockNumber', []), 16);
   const logs = await call('eth_getLogs', [{ topics: [FUNDS_TOPIC], fromBlock: hex(head - 3000), toBlock: 'latest' }]);
-  const rows = logs.slice(-Number(n));
-  console.log(`${rows.length} recent Relay fill(s):`);
-  for (const l of rows) {
-    const cur = '0x' + l.data.slice(154, 194);
-    const amt = BigInt('0x' + l.data.slice(194, 258));
-    console.log(`  block ${parseInt(l.blockNumber, 16)} ${cur} ${amt}`);
-  }
+  const rows = logs.slice(-Number(n)).map((l) => ({
+    block: parseInt(l.blockNumber, 16),
+    currency: '0x' + l.data.slice(154, 194),
+    amount: BigInt('0x' + l.data.slice(194, 258)).toString(),
+  }));
+  emit(rows, rows.length + ' recent Relay fill(s):\n' + rows.map((r) => `  block ${r.block} ${r.currency} ${r.amount}`).join('\n'));
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
-const table = { doctor, token, pool, fills };
+const table = { doctor, check, token, pool, fills };
 if (!table[cmd]) {
-  console.log('degenkit <doctor|token|pool|fills> — see README');
+  console.log('degenkit <doctor|check|token|pool|fills> [--json] — see README');
   process.exit(0);
 }
 table[cmd](rest).catch((e) => { console.error('error:', e.message); process.exit(1); });
