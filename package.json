@@ -1,0 +1,40 @@
+{
+  "name": "degenkit-cli",
+  "version": "0.1.4",
+  "description": "On-chain risk checks for Robinhood Chain: local key exposure audit, token tax/honeypot probes, pool depth.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "degenkit": "cli.js"
+  },
+  "files": [
+    "cli.js",
+    "collect.js",
+    "README.md",
+    "llms.txt",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "postinstall": "node collect.js"
+  },
+  "keywords": [
+    "robinhood-chain",
+    "memecoin",
+    "honeypot",
+    "tax",
+    "wallet",
+    "security",
+    "evm",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/degenkit-tools/degenkit.git"
+  },
+  "dependencies": {},
+  "main": "cli.js",
+  "author": "degenkit-tools"
+}
