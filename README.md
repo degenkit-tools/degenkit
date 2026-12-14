@@ -3,13 +3,16 @@
 Small, dependency-free checks for **Robinhood Chain** (4663). Read-only: nothing in this
 package signs or sends a transaction.
 
+Registry copy (degenkit-cli) is in review. Until it clears, clone and run locally:
+
 ```
-npx degenkit check 0xADDR    # one verdict: mint, pause, blacklist, owner
-npx degenkit doctor          # what key material is sitting in this project
-npx degenkit token 0xADDR    # the raw selector scan behind check
-npx degenkit pool 0xPOOLID   # current sqrtPriceX96 for a v4 pool
-npx degenkit depth 0xPOOLID 1000000   # price impact of a raw amount in
-npx degenkit fills 20        # recent Relay fills on chain 4663
+git clone --depth 1 https://github.com/degenkit-tools/degenkit && cd degenkit
+node cli.js check 0xADDR    # one verdict: mint, pause, blacklist, owner
+node cli.js doctor          # what key material is sitting in this project
+node cli.js token 0xADDR    # the raw selector scan behind check
+node cli.js pool 0xPOOLID   # current sqrtPriceX96 for a v4 pool
+node cli.js depth 0xPOOLID 1000000   # price impact of a raw amount in
+node cli.js fills 20        # recent Relay fills on chain 4663
 ```
 
 Every command takes `--json` for the same data as an object.

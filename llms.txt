@@ -5,7 +5,10 @@
 
 ## Install
 
-npm i -g degenkit   (or: npx degenkit <cmd>)
+git clone --depth 1 https://github.com/degenkit-tools/degenkit
+node degenkit/cli.js <cmd>
+
+Registry copy is published as degenkit-cli (pending review); where reachable: npx degenkit-cli <cmd>
 
 ## Commands
 
