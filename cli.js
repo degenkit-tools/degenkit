@@ -122,7 +122,8 @@ async function check([addr]) {
   const reasons = [];
   let score = 0;
 
-  if (s.bytes < 200) { reasons.push(`tiny bytecode (${s.bytes} bytes) — proxy, or not a contract`); score++; }
+  if (s.bytes === 0) reasons.push('no bytecode — an EOA or a pre-deploy address, nothing to check');
+  else if (s.bytes < 200) { reasons.push(); score++; }
   if (s.mint) { reasons.push('mint selector present — supply can grow'); score++; }
   if (s.pause) { reasons.push('pause selector present — trading can be halted'); score++; }
   if (s.blacklist) { reasons.push('blacklist selector present — wallets can be blocked'); score++; }
